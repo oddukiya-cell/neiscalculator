@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14일 곰인형 만들기</title>
+<style>
+  :root { --bg:#fff7ee; --card:#fff; --ink:#4a3428; --muted:#9a8576; --accent:#f08a5d; --accent2:#ffd9c2; --ok:#6bbf8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; display:flex; justify-content:center; padding:24px 16px 48px; }
+  main { width:100%; max-width:460px; }
+  h1 { font-size:1.5rem; margin:0 0 4px; text-align:center; }
+  .sub { text-align:center; color:var(--muted); margin:0 0 18px; font-size:.95rem; }
+  .card { background:var(--card); border-radius:20px; padding:18px; box-shadow:0 4px 18px rgba(120,80,50,.08); margin-bottom:16px; }
+  .task-row { display:flex; gap:8px; }
+  input[type=text] { flex:1; padding:12px 14px; border:2px solid var(--accent2); border-radius:12px; font:inherit; color:var(--ink); background:#fffaf5; }
+  input[type=text]:focus { outline:none; border-color:var(--accent); }
+  input[type=text]:disabled { border-color:transparent; background:transparent; font-weight:700; font-size:1.05rem; padding-left:0; }
+  label.small { display:block; font-size:.8rem; color:var(--muted); margin-bottom:6px; }
+  button { font:inherit; cursor:pointer; border:none; border-radius:14px; }
+  .btn-main { width:100%; padding:16px; font-size:1.1rem; font-weight:700; background:var(--accent); color:#fff; margin-top:14px; transition:transform .1s, background .2s; }
+  .btn-main:hover:not(:disabled) { transform:translateY(-1px); }
+  .btn-main:disabled { background:#ddd0c5; cursor:default; }
+  .btn-main.done { background:var(--ok); }
+  .stage { position:relative; }
+  svg#doll { width:100%; max-height:380px; display:block; }
+  .piece { transition:opacity .4s; transform-box:fill-box; transform-origin:center; }
+  .piece.locked { opacity:.9; }
+  .piece.locked * { fill:#efe6dd !important; stroke:#d9cabc !important; stroke-width:1.5; stroke-dasharray:4 4; }
+  .piece.pop { animation:pop .7s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes pop { 0%{transform:scale(0) rotate(-30deg);opacity:0} 100%{transform:scale(1) rotate(0);opacity:1} }
+  .doll-done { animation:bounce 1.2s ease-in-out infinite; transform-origin:50% 90%; }
+  @keyframes bounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+  .progress { display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-weight:700; }
+  .bar { height:10px; background:#f3e8dd; border-radius:99px; overflow:hidden; margin-top:8px; }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg,#f6b98f,var(--accent)); width:0; transition:width .6s; }
+  .grid { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; }
+  .day { aspect-ratio:1; border-radius:12px; background:#f6ede4; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:.75rem; color:var(--muted); }
+  .day b { font-size:1.05rem; color:var(--ink); }
+  .day.got { background:var(--accent2); }
+  .day.got b::after { content:" ✓"; color:var(--ok); }
+  .day.today { outline:3px solid var(--accent); }
+  .msg { text-align:center; min-height:1.4em; margin:12px 0 0; color:var(--muted); font-size:.95rem; }
+  footer { display:flex; justify-content:center; gap:16px; font-size:.8rem; }
+  footer button { background:none; color:var(--muted); text-decoration:underline; padding:4px; }
+  .confetti { position:fixed; top:-12px; width:10px; height:14px; z-index:9; pointer-events:none; animation:fall linear forwards; }
+  @keyframes fall { to { transform:translateY(110vh) rotate(720deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>🧸 14일 곰인형 만들기</h1>
+  <p class="sub">매일 작은 일을 하고 체크하면, 인형 조각이 하나씩 모여요</p>
+
+  <section class="card">
+    <label class="small" for="task">14일 동안 할 작은 일</label>
+    <div class="task-row">
+      <input type="text" id="task" maxlength="40" placeholder="예) 물 한 컵 마시기, 5분 스트레칭">
+    </div>
+    <button class="btn-main" id="check"></button>
+    <p class="msg" id="msg"></p>
+  </section>
+
+  <section class="card">
+    <div class="stage"><svg id="doll" viewBox="0 0 300 370" aria-label="곰인형"></svg></div>
+    <div class="progress"><span id="count">조각 0 / 14</span><span id="pct">0%</span></div>
+    <div class="bar"><i id="bar"></i></div>
+  </section>
+
+  <section class="card">
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <footer>
+    <button id="skip" title="테스트용: 하루가 지난 것처럼 만듭니다">내일로 넘기기(테스트)</button>
+    <button id="reset">처음부터 다시</button>
+  </footer>
+</main>
+
+<script>
+const TOTAL = 14;
+const KEY = 'bear14';
+const BROWN = '#c68b59', DARK = '#a76d3f', CREAM = '#f3d9b0', PINK = '#f4a6b7', EYE = '#3b2a20';
+
+// 인형 조각 (그리는 순서 = 겹침 순서)
+const PIECES = {
+  earL:  `<circle cx="92" cy="72" r="24" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/><circle cx="92" cy="72" r="12" fill="${PINK}"/>`,
+  earR:  `<circle cx="208" cy="72" r="24" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/><circle cx="208" cy="72" r="12" fill="${PINK}"/>`,
+  legL:  `<ellipse cx="108" cy="328" rx="30" ry="25" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/><ellipse cx="108" cy="332" rx="14" ry="11" fill="${CREAM}"/>`,
+  legR:  `<ellipse cx="192" cy="328" rx="30" ry="25" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/><ellipse cx="192" cy="332" rx="14" ry="11" fill="${CREAM}"/>`,
+  armL:  `<ellipse cx="78" cy="238" rx="21" ry="46" transform="rotate(28 78 238)" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/>`,
+  armR:  `<ellipse cx="222" cy="238" rx="21" ry="46" transform="rotate(-28 222 238)" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/>`,
+  body:  `<ellipse cx="150" cy="255" rx="64" ry="72" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/>`,
+  belly: `<ellipse cx="150" cy="268" rx="40" ry="48" fill="${CREAM}"/>`,
+  head:  `<circle cx="150" cy="112" r="64" fill="${BROWN}" stroke="${DARK}" stroke-width="3"/>`,
+  muzzle:`<ellipse cx="150" cy="134" rx="29" ry="22" fill="${CREAM}"/>`,
+  eyeL:  `<circle cx="124" cy="100" r="8" fill="${EYE}"/><circle cx="127" cy="97" r="2.5" fill="#fff"/>`,
+  eyeR:  `<circle cx="176" cy="100" r="8" fill="${EYE}"/><circle cx="179" cy="97" r="2.5" fill="#fff"/>`,
+  nose:  `<ellipse cx="150" cy="124" rx="10" ry="7" fill="${EYE}"/><path d="M150 131v6M150 137q-8 7-15 1M150 137q8 7 15 1" stroke="${EYE}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+  bow:   `<path d="M150 186 L112 168 L112 204 Z M150 186 L188 168 L188 204 Z" fill="#e8607a" stroke="#c94762" stroke-width="2.5" stroke-linejoin="round"/><circle cx="150" cy="186" r="9" fill="#f58aa0" stroke="#c94762" stroke-width="2.5"/>`
+};
+// N번째 날에 얻는 조각 순서
+const ORDER = ['body','legL','legR','armL','armR','head','earL','earR','belly','muzzle','eyeL','eyeR','nose','bow'];
+const DRAW = ['earL','earR','legL','legR','armL','armR','body','belly','head','muzzle','eyeL','eyeR','nose','bow'];
+
+let state = load();
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.checks)) return s; } catch (e) {}
+  return { task: '', checks: [], offset: 0 };
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+function fmt(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function todayKey() { const d = new Date(); d.setDate(d.getDate() + state.offset); return fmt(d); }
+function shortDate(k) { const [, m, d] = k.split('-'); return +m + '/' + +d; }
+
+const $ = id => document.getElementById(id);
+const doll = $('doll');
+doll.innerHTML = DRAW.map(id => `<g class="piece locked" id="p-${id}">${PIECES[id]}</g>`).join('');
+
+function render(newPiece) {
+  const n = state.checks.length;
+  const unlocked = ORDER.slice(0, n);
+  DRAW.forEach(id => {
+    const g = $('p-' + id);
+    const on = unlocked.includes(id);
+    g.classList.toggle('locked', !on);
+    g.classList.remove('pop');
+    if (on && id === newPiece) { void g.getBoundingClientRect(); g.classList.add('pop'); }
+  });
+  doll.classList.toggle('doll-done', n >= TOTAL);
+
+  $('count').textContent = `조각 ${n} / ${TOTAL}`;
+  $('pct').textContent = Math.round(n / TOTAL * 100) + '%';
+  $('bar').style.width = (n / TOTAL * 100) + '%';
+
+  const t = $('task');
+  t.value = state.task;
+  t.disabled = n > 0;
+
+  const done = state.checks.includes(todayKey());
+  const btn = $('check');
+  if (n >= TOTAL) { btn.textContent = '🎉 곰인형 완성!'; btn.disabled = true; btn.classList.add('done'); }
+  else if (done) { btn.textContent = '✓ 오늘 완료! 내일 또 만나요'; btn.disabled = true; btn.classList.add('done'); }
+  else { btn.textContent = '오늘 해냈어요!'; btn.disabled = false; btn.classList.remove('done'); }
+
+  const grid = $('grid');
+  grid.innerHTML = '';
+  for (let i = 0; i < TOTAL; i++) {
+    const got = i < n;
+    const isToday = i === n && !done && n < TOTAL;
+    const el = document.createElement('div');
+    el.className = 'day' + (got ? ' got' : '') + (isToday ? ' today' : '');
+    el.innerHTML = `<b>${i + 1}일</b><span>${got ? shortDate(state.checks[i]) : '·'}</span>`;
+    grid.appendChild(el);
+  }
+}
+
+function setMsg(s) { $('msg').textContent = s; }
+
+$('task').addEventListener('input', e => { state.task = e.target.value; save(); });
+
+$('check').addEventListener('click', () => {
+  if (!state.task.trim()) { setMsg('먼저 14일 동안 할 작은 일을 적어주세요 ✏️'); $('task').focus(); return; }
+  const key = todayKey();
+  if (state.checks.includes(key) || state.checks.length >= TOTAL) return;
+  state.checks.push(key);
+  save();
+  const n = state.checks.length;
+  render(ORDER[n - 1]);
+  if (n >= TOTAL) { setMsg('14일 완주! 곰인형이 완성됐어요 🧸💖'); confetti(); }
+  else setMsg(`${n}번째 조각을 얻었어요! 남은 조각 ${TOTAL - n}개`);
+});
+
+$('skip').addEventListener('click', () => { state.offset++; save(); setMsg('하루가 지났다고 가정했어요 (테스트)'); render(); });
+
+$('reset').addEventListener('click', () => {
+  if (!confirm('기록과 인형 조각이 모두 사라져요. 처음부터 다시 시작할까요?')) return;
+  state = { task: '', checks: [], offset: 0 };
+  save(); setMsg(''); render();
+});
+
+function confetti() {
+  const colors = ['#f08a5d','#f4a6b7','#ffd36b','#6bbf8a','#7fb7e6'];
+  for (let i = 0; i < 80; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = colors[i % colors.length];
+    c.style.animationDuration = 2 + Math.random() * 2.5 + 's';
+    c.style.animationDelay = Math.random() * .8 + 's';
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 6000);
+  }
+}
+
+render();
+if (state.checks.length >= TOTAL) setMsg('14일 완주! 곰인형이 완성됐어요 🧸💖');
+else if (state.checks.includes(todayKey())) setMsg('오늘 조각은 이미 받았어요 👍');
+</script>
+</body>
+</html>
